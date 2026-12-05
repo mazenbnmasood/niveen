@@ -21055,6 +21055,42 @@ show=(function(f){return function(){
 nvdRender=(function(f){return function(){var r=f.apply(this,arguments);try{nv151Flush();}catch(e){}return r;};})(nvdRender);
 window.NV151T={pending:function(){return Object.keys(NV151.pend);},navSave:function(){return NV151.navSave;}};
 
+/* ===================== V152: كل الطباعات تعمل مثل «طباعة سجل الطلبات» على Android =====================
+   في التطبيق (WebView) تعمل طباعة سجل الطلبات، بينما تتعطل أو يخرج التطبيق في طباعات تحمل صورًا كبيرة
+   (صور الطلب بدقتها الأصلية تُرسَم في ورقة الطباعة بكامل حجمها فتستهلك ذاكرة كبيرة).
+   الآن قبل فتح نافذة الطباعة تُصغَّر نسخة الصور داخل ورقة الطباعة فقط إلى ما يكفي لحجم عرضها (JPEG)،
+   بالترتيب صورة بعد صورة. البيانات والصور المحفوظة لا تتغير. نفس المسار: openSheet ثم printWhenReady. */
+function nv152Lighten(sh){
+  var st={n:0,before:0,after:0},cache={};
+  var imgs=[].slice.call(sh.querySelectorAll('img')).filter(function(i){var s=i.getAttribute('src')||'';return /^data:image\//.test(s)||/^blob:/.test(s);});
+  return imgs.reduce(function(chain,im){return chain.then(function(){
+    var src=im.getAttribute('src'),w=0;try{w=im.getBoundingClientRect().width;}catch(e){}
+    var T=w>0?Math.min(1400,Math.max(300,Math.ceil(w*2.5))):1400,key=T+'|'+src;
+    if(cache[key]){im.setAttribute('src',cache[key]);return;}
+    return new Promise(function(res){var I=new Image();
+      I.onload=function(){try{
+        var nw=I.naturalWidth,nh=I.naturalHeight;if(!nw||!nh){res();return;}
+        if(nw<=T&&src.length<=150000){res();return;}
+        var k=Math.min(1,T/nw),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(nw*k));cv.height=Math.max(1,Math.round(nh*k));
+        var c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(I,0,0,cv.width,cv.height);
+        var out=cv.toDataURL('image/jpeg',0.82);cv.width=cv.height=0;
+        if(out.length<src.length){st.n++;st.before+=src.length;st.after+=out.length;cache[key]=out;im.setAttribute('src',out);}
+      }catch(e){nv145Log('V152 skip '+e);}res();};
+      I.onerror=function(){res();};I.src=src;});
+  });},Promise.resolve()).then(function(){return st;});
+}
+var nv152Open0=openSheet;
+openSheet=function(){var s=document.getElementById('sheet');if(s)delete s.dataset.nv152;return nv152Open0.apply(this,arguments);};
+var nv152Wait0=printWhenReady;
+printWhenReady=function(){
+  var sh=document.getElementById('sheet');
+  if(sh&&!NV145.pending&&!sh.dataset.nv152&&!(NV145.busy&&Date.now()-NV145.busy<4000)){
+    sh.dataset.nv152='1';var kb=Math.round(sh.innerHTML.length/1024);
+    NV145.pending=nv152Lighten(sh).then(function(st){nv145Log('V152 '+kb+'KB, images '+st.n+': '+Math.round(st.before/1024)+'KB -> '+Math.round(st.after/1024)+'KB');},function(e){nv145Log('V152 '+e);}).then(function(){NV145.pending=null;});
+  }
+  return nv152Wait0.apply(this,arguments);
+};
+
 init();
 })();
 
